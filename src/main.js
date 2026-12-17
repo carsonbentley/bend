@@ -19,6 +19,7 @@ const { Grouper, siteOf } = require('./grouper');
 const { loadArcData, findArc, ARC_DIR } = require('./importers/arc');
 const { applyImport, describe } = require('./importers/apply');
 const { Extensions, WEB_STORE_URL } = require('./extensions');
+const { syncNativeHosts } = require('./native-hosts');
 
 const isMac = process.platform === 'darwin';
 const CONTENT_INSET = 10; // gap around the page so it reads as a card on the space color
@@ -1195,6 +1196,14 @@ if (!app.requestSingleInstanceLock()) {
       cacheDir: path.join(app.getPath('userData'), 'models'),
       onChange: refresh,
     });
+    // Let extensions reach desktop apps (password managers) that registered
+    // with other browsers on this machine.
+    try {
+      const hosts = syncNativeHosts(path.join(app.getPath('userData'), 'NativeMessagingHosts'));
+      if (hosts.length) console.log('[bend] native messaging hosts:', hosts.join(', '));
+    } catch (err) {
+      console.warn('[bend] native host sync failed:', err.message);
+    }
     extensions = new Extensions({
       createTab: (details) => {
         const tab = store.addTab(store.state.activeSpaceId, details.url || 'about:blank');

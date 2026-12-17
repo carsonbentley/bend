@@ -55,7 +55,9 @@ File → **Add Extensions…** (or "Add Extensions" in the command bar) opens th
 - Extensions update themselves from the Web Store.
 - Built on [electron-chrome-extensions](https://github.com/samuelmaddock/electron-extensions) and electron-chrome-web-store (MIT). Most popup, content-script and tab APIs work. Some Chrome APIs are missing, so a few extensions won't work fully.
 - **Passwords:** use the 1Password or Bitwarden extension. Apple's iCloud Passwords extension can't work in Bend: since macOS 15.4 Apple's password helper only talks to browsers that are code-signed and on Apple's own allowlist, and adding a browser to that list takes a macOS update.
-- Native messaging (extensions talking to a desktop app, like 1Password's "unlock with the app") doesn't work yet from extension background workers. The extensions still work on their own.
+- **Desktop app links** (native messaging): extensions can talk to their desktop apps, like Bitwarden's "unlock with biometrics". At startup Bend copies the app manifests that Chrome, Arc, Brave, Edge, Chromium or Vivaldi already have into `~/Library/Application Support/Bend/NativeMessagingHosts`, so turn on browser integration in the desktop app for one of those browsers and restart Bend. You can also drop a manifest into that folder yourself.
+- 1Password's app link needs Bend to be signed with an Apple Developer ID and notarized; 1Password refuses unsigned browsers. Until then the 1Password extension works on its own (sign in to it directly).
+- Extension background workers only get these APIs with Chromium's sandbox on, which is the default. Don't start Bend with `--no-sandbox`.
 
 ## Keyboard shortcuts
 

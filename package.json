@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js && node --check src/ui/icons.js && node --check src/ui/mini.js && node --check src/grouper/index.js && node --check src/grouper/cluster.js && node --check src/grouper/text.js && node --check src/grouper/embedder.js && node --check src/grouper/worker.js && node --check src/grouper/models.js && node --check src/importers/arc.js && node --check src/importers/apply.js && node --check src/extensions.js",
+    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js && node --check src/ui/icons.js && node --check src/ui/mini.js && node --check src/grouper/index.js && node --check src/grouper/cluster.js && node --check src/grouper/text.js && node --check src/grouper/embedder.js && node --check src/grouper/worker.js && node --check src/grouper/models.js && node --check src/importers/arc.js && node --check src/importers/apply.js && node --check src/extensions.js && node --check src/native-hosts.js",
     "eval:grouping": "node eval/run.js"
   },
   "devDependencies": {
