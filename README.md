@@ -65,3 +65,31 @@ Electron ships Chromium. Upgrade the `electron` dependency every few weeks to ge
 ```bash
 npm install electron@latest
 ```
+
+## Building the Mac app
+
+```bash
+npm run dist:mac
+```
+
+This writes unsigned `.dmg` files for Apple Silicon (`arm64`) and Intel (`x64`) to `dist/`.
+
+GitHub Actions (`.github/workflows/build.yml`) does the same on a Mac runner:
+
+- Every push to `main` and every pull request builds the `.dmg`. Download it from the run's **Artifacts** section.
+- Pushing a version tag publishes a GitHub Release with the `.dmg` attached:
+
+  ```bash
+  npm version patch   # bumps package.json and creates a tag like v0.1.1
+  git push --follow-tags
+  ```
+
+### Opening an unsigned build
+
+The app isn't signed or notarized, so macOS will say it "is damaged" or "can't be opened" the first time. After dragging Bend into Applications, run this once:
+
+```bash
+xattr -cr /Applications/Bend.app
+```
+
+Then open it normally. Builds you make yourself with `npm run dist:mac` don't need this.
