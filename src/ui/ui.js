@@ -165,7 +165,7 @@ function render() {
   $('btn-sidebar').title = state.settings.sidebarVisible ? 'Hide sidebar (⌘S)' : 'Keep sidebar open (⌘S)';
 
   const activeTab = space.activeTabId ? findAnyTab(space.activeTabId) : null;
-  $('url-bar').textContent = activeTab ? hostOf(activeTab.url) : 'Search or enter URL…';
+  $('url-bar').textContent = activeTab ? hostOf(activeTab.url) : 'Search or Enter URL...';
   $('url-bar').classList.toggle('empty', !activeTab);
 
   // Switching spaces slides the tab list sideways, like turning a page.
@@ -675,7 +675,7 @@ function buildResults(raw) {
   if (query) {
     const isUrl = looksLikeUrl(raw.trim());
     results.push({
-      kind: isUrl ? 'Open' : 'Search',
+      kind: isUrl ? 'Open URL' : 'Search',
       text: raw.trim(),
       lead: isUrl ? 'globe' : 'search',
       run: () => api.send(navAction, raw.trim()),
@@ -689,13 +689,12 @@ function buildResults(raw) {
     tabResults.push({
       kind,
       text: tab.title || tab.url,
-      sub: hostOf(tab.url),
       tab,
       run: () => api.send('tab:activate', tab.id),
     });
   };
   for (const fav of state.favorites) {
-    if (!query || matches(fav.title, query) || matches(fav.url, query)) add(fav, 'Favorite');
+    if (!query || matches(fav.title, query) || matches(fav.url, query)) add(fav, 'Switch to Tab');
   }
   for (const space of state.spaces) {
     for (const tab of space.tabs) {
@@ -704,7 +703,7 @@ function buildResults(raw) {
     }
   }
   if (!query) tabResults.sort((a, b) => (b.tab.lastActive || 0) - (a.tab.lastActive || 0));
-  results.push(...tabResults.slice(0, query ? 8 : 7));
+  results.push(...tabResults.slice(0, query ? 8 : 4));
 
   if (query) {
     let added = 0;
@@ -725,8 +724,8 @@ function buildResults(raw) {
   }
 
   const cmds = commands().filter((c) => !query || matches(c.label, query));
-  for (const cmd of cmds.slice(0, query ? 6 : 4)) {
-    results.push({ kind: 'Command', text: cmd.label, lead: 'command', run: cmd.run });
+  for (const cmd of cmds.slice(0, query ? 6 : 1)) {
+    results.push({ text: cmd.label, lead: 'command', run: cmd.run });
   }
   return results;
 }
@@ -747,7 +746,7 @@ function renderPalette() {
       },
       r.tab ? favicon(r.tab) : h('span', { class: 'lead' }, icon(r.lead || 'globe', 16)),
       h('span', { class: 'text' }, r.text, r.sub ? h('span', { class: 'sub' }, r.sub) : null),
-      h('span', { class: 'kind' }, r.kind),
+      r.kind ? h('span', { class: 'kind' }, r.kind, h('span', { class: 'go' }, icon('forward', 14))) : null,
     ),
   );
   $('palette-results').replaceChildren(...rows);
@@ -764,7 +763,7 @@ function openPalette({ mode, url }) {
   palette.mode = mode;
   const input = $('palette-input');
   input.value = url || '';
-  input.placeholder = mode === 'current' ? 'Enter URL or search' : 'Search or enter URL…';
+  input.placeholder = mode === 'current' ? 'Enter URL or search' : 'Search or Enter URL...';
   $('overlay').hidden = false;
   document.body.classList.add('on-top');
   updatePalette();
