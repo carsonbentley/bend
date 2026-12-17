@@ -15,6 +15,7 @@ const {
 } = require('electron');
 const path = require('path');
 const { Store } = require('./store');
+const { Grouper, siteOf } = require('./grouper');
 
 const isMac = process.platform === 'darwin';
 const CONTENT_INSET = 10; // gap around the page so it reads as a card on the space color
@@ -28,6 +29,7 @@ app.userAgentFallback = app.userAgentFallback
   .replace(new RegExp(`\\s${app.getName()}\\/\\S+`, 'i'), '');
 
 let store;
+let grouper;
 let win;
 let uiView;
 let overlayOpen = false;
@@ -134,9 +136,16 @@ function getView(tabId) {
   });
   wc.on('page-favicon-updated', (_e, favicons) => update({ favicon: favicons[0] || null }));
   wc.on('did-navigate', (_e, url) => {
+    const current = store.findTab(tabId);
+    if (current && !current.favorite && siteOf(current.tab.url) !== siteOf(url)) {
+      // A new site gets a fresh look: drop old page details and any manual group choice.
+      delete current.tab.meta;
+      delete current.tab.autoGroup;
+    }
     update({ url });
     store.addHistory(url, wc.getTitle());
   });
+  wc.on('did-finish-load', () => readPageMeta(wc).then((meta) => meta && update({ meta })));
   wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
     if (isMainFrame) update({ url });
   });
@@ -165,6 +174,29 @@ function getView(tabId) {
   views.set(tabId, view);
   wc.loadURL(found.tab.url).catch(() => {}); // load errors show as an error page in the tab
   return view;
+}
+
+// A few words about the page for tab grouping, read in an isolated world so
+// the page's own scripts can't see or tamper with it.
+const META_SCRIPT = `(() => {
+  const m = (n) => document.querySelector('meta[name="' + n + '"], meta[property="' + n + '"]')?.content || '';
+  const h1 = document.querySelector('h1');
+  return {
+    description: m('description') || m('og:description') || m('twitter:description'),
+    siteName: m('og:site_name') || m('application-name'),
+    h1: h1 ? h1.innerText : '',
+  };
+})()`;
+
+async function readPageMeta(wc) {
+  try {
+    const raw = await wc.executeJavaScriptInIsolatedWorld(1001, [{ code: META_SCRIPT }]);
+    const clip = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+    const meta = { description: clip(raw?.description, 300), siteName: clip(raw?.siteName, 60), h1: clip(raw?.h1, 140) };
+    return meta.description || meta.siteName || meta.h1 ? meta : null;
+  } catch {
+    return null;
+  }
 }
 
 function destroyView(tabId) {
@@ -247,6 +279,7 @@ function layout() {
 // State sent to the UI
 
 function pushState() {
+  grouper?.schedule();
   if (!uiView || uiView.webContents.isDestroyed()) return;
   const wc = activeWebContents();
   uiView.webContents.send('state', {
@@ -335,11 +368,21 @@ function moveTab(tabId, toSpaceId) {
   openTab(url, { spaceId: toSpaceId });
 }
 
-function reorderTab(tabId, beforeTabId, pinned, folderId) {
+function reorderTab(tabId, beforeTabId, pinned, folderId, groupId) {
   const found = store.findTab(tabId);
   if (!found || found.favorite) return;
   const { space, tab } = found;
   tab.pinned = !!pinned || !!folderId;
+  // Moving a today tab into or out of a group by hand overrides auto-grouping for it.
+  const group = !tab.pinned && groupId && (space.groups || []).some((g) => g.id === groupId) ? groupId : null;
+  if (tab.pinned) {
+    delete tab.groupId;
+    delete tab.autoGroup;
+  } else if ((tab.groupId || null) !== group) {
+    tab.autoGroup = false;
+    if (group) tab.groupId = group;
+    else delete tab.groupId;
+  }
   if (folderId && space.folders.some((f) => f.id === folderId)) tab.folderId = folderId;
   else delete tab.folderId;
   const rest = space.tabs.filter((t) => t.id !== tabId);
@@ -681,6 +724,65 @@ function showTabMenu(tabId) {
   Menu.buildFromTemplate(template).popup({ window: win });
 }
 
+function showGroupMenu(groupId) {
+  const space = store.activeSpace();
+  const group = (space.groups || []).find((g) => g.id === groupId);
+  if (!group) return;
+  const members = () => space.tabs.filter((t) => !t.pinned && t.groupId === groupId);
+  Menu.buildFromTemplate([
+    { label: 'Rename…', click: () => uiView.webContents.send('rename-group', groupId) },
+    {
+      label: 'Ungroup',
+      click: () => {
+        for (const t of members()) {
+          t.autoGroup = false; // keep them loose instead of regrouping right away
+          delete t.groupId;
+        }
+        space.groups = space.groups.filter((g) => g.id !== groupId);
+        store.save();
+        refresh();
+      },
+    },
+    {
+      label: 'Close Tabs in Group',
+      click: () => {
+        for (const t of members()) {
+          destroyView(t.id);
+          store.removeTab(t.id);
+        }
+        refresh();
+      },
+    },
+    { type: 'separator' },
+    autoGroupMenuItem(),
+  ]).popup({ window: win });
+}
+
+function autoGroupMenuItem() {
+  return {
+    label: 'Group Tabs Automatically',
+    type: 'checkbox',
+    checked: store.state.settings.autoGroup !== false,
+    click: (item) => setAutoGroup(item.checked),
+  };
+}
+
+function setAutoGroup(on) {
+  store.state.settings.autoGroup = on;
+  if (!on) {
+    for (const space of store.state.spaces) {
+      space.groups = [];
+      for (const t of space.tabs) {
+        delete t.groupId;
+        delete t.autoGroup;
+      }
+    }
+  }
+  store.save();
+  buildMenu();
+  refresh();
+}
+
 function showFolderMenu(folderId) {
   const space = store.activeSpace();
   Menu.buildFromTemplate([
@@ -770,6 +872,7 @@ function buildMenu() {
         { label: 'Pin / Unpin Tab', accelerator: 'CmdOrCtrl+D', click: () => activeTab() && togglePin(activeTab().id) },
         { label: 'New Folder', accelerator: 'CmdOrCtrl+Alt+Shift+N', click: createFolder },
         { label: 'Clear Today’s Tabs', accelerator: 'CmdOrCtrl+Shift+K', click: clearTodayTabs },
+        autoGroupMenuItem(),
         { label: 'Copy URL', accelerator: 'CmdOrCtrl+Shift+C', click: () => activeTab() && clipboard.writeText(activeTab().url) },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
@@ -837,6 +940,24 @@ function registerIpc() {
   on('fav:add', addFavorite);
   on('fav:reorder', reorderFavorite);
   on('folder:create', createFolder);
+  on('group:menu', showGroupMenu);
+  on('group:toggle', (id) => {
+    const group = (store.activeSpace().groups || []).find((g) => g.id === id);
+    if (group) {
+      group.collapsed = !group.collapsed;
+      store.save();
+      pushState();
+    }
+  });
+  on('group:rename', (id, name) => {
+    const group = (store.activeSpace().groups || []).find((g) => g.id === id);
+    if (group && name.trim()) {
+      group.name = name.trim();
+      group.userNamed = true;
+      store.save();
+      pushState();
+    }
+  });
   on('folder:menu', showFolderMenu);
   on('folder:toggle', (id) => {
     const folder = store.activeSpace().folders.find((f) => f.id === id);
@@ -974,6 +1095,13 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     store = new Store(app.getPath('userData'));
+    grouper = new Grouper({
+      store,
+      // Packaged builds ship the model; dev runs download it once into userData.
+      bundledDir: app.isPackaged ? path.join(process.resourcesPath, 'models') : path.join(__dirname, '..', 'models'),
+      cacheDir: path.join(app.getPath('userData'), 'models'),
+      onChange: refresh,
+    });
     registerIpc();
     buildMenu();
     createWindow();
@@ -990,7 +1118,10 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-app.on('before-quit', () => store && store.flush());
+app.on('before-quit', () => {
+  grouper?.stop();
+  if (store) store.flush();
+});
 app.on('window-all-closed', () => {
   if (store) store.flush();
   if (!isMac) app.quit();

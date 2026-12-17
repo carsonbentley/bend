@@ -26,6 +26,18 @@ No developer account or code signing is needed to run it on your own machine.
 - **Mini windows.** Links opened from other apps, and "Open Link in Mini Window", open in a small window with just an address and an "Open in <space>" button that moves the page into your sidebar. ⌘⌥N opens an empty one.
 - Permission prompts (camera, microphone, location, notifications) ask before a site gets access.
 
+## Auto-grouping
+
+Today's tabs group themselves into named folders by topic, all the time, like Arc's Tidy Tabs but without asking and without the cloud.
+
+- Each tab's title, site, description and first heading are turned into a vector by a small on-device model ([gte-small](https://huggingface.co/Xenova/gte-small), about 34 MB), running in a background process with [transformers.js](https://huggingface.co/docs/transformers.js).
+- Tabs are grouped by cosine similarity with average-linkage clustering, and groups keep their names as tabs come and go.
+- Groups are named on-device: the site name when a group is one site, otherwise the phrase from the tabs that best matches the group's meaning.
+- No API keys and no network calls. The first `npm start` downloads the model once from Hugging Face into Bend's data folder.
+- Drag a tab out of a group to keep it loose; right-click a group to rename it, ungroup it, or turn auto-grouping off. It's also in File → Group Tabs Automatically.
+
+`npm run eval:grouping` scores the grouping against 72 hand-labeled tabs in `eval/tabs.json` (pairwise precision 0.99, recall 0.79 with the shipped settings). The **Tab grouping eval** GitHub Action runs it on every change to the grouper.
+
 ## Keyboard shortcuts
 
 ⌘ on macOS, Ctrl on Windows and Linux.
