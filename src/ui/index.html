@@ -10,46 +10,58 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <div id="hotzone"></div>
+
     <aside id="sidebar">
       <header id="toolbar">
+        <button id="btn-sidebar" class="icon-btn" title="Hide sidebar (⌘S)" data-icon="sidebar"></button>
         <div class="drag"></div>
-        <button id="btn-sidebar" title="Hide sidebar (⌘/Ctrl+S)">⇤</button>
-        <button id="btn-back" title="Back (⌘/Ctrl+[)">←</button>
-        <button id="btn-forward" title="Forward (⌘/Ctrl+])">→</button>
-        <button id="btn-reload" title="Reload (⌘/Ctrl+R)">↻</button>
+        <button id="btn-back" class="icon-btn" title="Back (⌘[)" data-icon="back"></button>
+        <button id="btn-forward" class="icon-btn" title="Forward (⌘])" data-icon="forward"></button>
+        <button id="btn-reload" class="icon-btn" title="Reload (⌘R)" data-icon="reload"></button>
       </header>
 
-      <button id="url-pill" title="Edit address (⌘/Ctrl+L)"></button>
+      <button id="url-bar" title="Edit address (⌘L)"></button>
 
-      <div id="space-title"></div>
+      <section id="favorites"></section>
 
-      <section id="pinned" class="tab-section" data-pinned="true"></section>
-      <div class="divider"></div>
-      <button id="new-tab" class="row ghost">＋ New Tab</button>
-      <section id="tabs" class="tab-section" data-pinned="false"></section>
+      <div id="scroll">
+        <div id="space-title"></div>
+        <section id="pinned" class="tab-section" data-pinned="true"></section>
+        <div id="divider">
+          <span class="line"></span>
+          <button id="btn-clear" title="Archive today’s tabs (⌘⇧K)"><span data-icon="clear"></span>Clear</button>
+        </div>
+        <button id="new-tab" class="row ghost"><span class="glyph" data-icon="plus"></span><span>New Tab</span></button>
+        <section id="tabs" class="tab-section" data-pinned="false"></section>
+      </div>
 
       <section id="archive-panel" hidden>
         <div class="archive-head">
-          <span>Archived tabs</span>
-          <button id="archive-clear" class="link">Clear</button>
+          <span>Archived Tabs</span>
+          <button id="archive-clear" class="link">Clear all</button>
         </div>
         <div id="archive-list"></div>
       </section>
 
       <footer id="footer">
-        <button id="btn-archive" title="Archived tabs">🗄</button>
+        <button id="btn-archive" class="icon-btn" title="Archived tabs" data-icon="archive"></button>
         <div id="spaces"></div>
-        <button id="btn-new-space" title="New space">＋</button>
+        <button id="btn-new-space" class="icon-btn" title="New space" data-icon="plus"></button>
       </footer>
     </aside>
 
     <div id="overlay" hidden>
       <div id="palette">
-        <input id="palette-input" spellcheck="false" autocomplete="off" placeholder="Search or enter address" />
+        <div class="palette-input-row">
+          <span data-icon="search"></span>
+          <input id="palette-input" spellcheck="false" autocomplete="off" placeholder="Search or enter address" />
+        </div>
         <div id="palette-results"></div>
       </div>
     </div>
 
+    <script src="icons.js"></script>
     <script src="ui.js"></script>
   </body>
 </html>
