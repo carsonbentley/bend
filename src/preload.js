@@ -1,4 +1,4 @@
-// Bridge between the sidebar UI and the main process. Only these calls are exposed.
+// Bridge between Bend's own UI pages (sidebar, mini-window bar) and the main process. Only these calls are exposed.
 
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -27,9 +27,22 @@ const SEND_CHANNELS = new Set([
   'sidebar:toggle',
   'overlay',
   'command-bar',
+  'tabs:clear',
+  'fav:add',
+  'fav:reorder',
+  'folder:create',
+  'folder:menu',
+  'folder:toggle',
+  'folder:rename',
+  'space:cycle',
+  'peek',
+  'mini:new',
+  'mini:open-in-space',
+  'mini:navigate',
+  'mini:copy',
 ]);
 
-const LISTEN_CHANNELS = new Set(['state', 'command-bar', 'rename-space']);
+const LISTEN_CHANNELS = new Set(['state', 'command-bar', 'rename-space', 'rename-folder', 'mini-state', 'command-bar-close']);
 
 contextBridge.exposeInMainWorld('bend', {
   send(channel, ...args) {

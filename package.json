@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js"
+    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js && node --check src/ui/icons.js && node --check src/ui/mini.js"
   },
   "devDependencies": {
     "electron": "^45.8.1"

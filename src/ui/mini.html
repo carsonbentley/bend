@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Bend</title>
+    <link rel="stylesheet" href="mini.css" />
+  </head>
+  <body>
+    <div id="bar">
+      <div class="side"></div>
+      <form id="address-form">
+        <span data-icon="search" data-size="13"></span>
+        <input id="address" spellcheck="false" autocomplete="off" placeholder="Search or enter URL" />
+      </form>
+      <div class="side right">
+        <button id="copy" class="icon-btn" title="Copy link" data-icon="link"></button>
+        <button id="open-in" title="Move this page into your sidebar">Open in <b id="space-name"></b></button>
+      </div>
+    </div>
+    <script src="icons.js"></script>
+    <script src="mini.js"></script>
+  </body>
+</html>
