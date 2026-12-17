@@ -72,18 +72,20 @@ function pathWords(url) {
 // Words and two-word phrases for naming a group, keeping the casing the page
 // used ("iPhone", "React") so names read naturally.
 function phrases(text) {
-  const words = (text || '').match(/[\p{L}][\p{L}\p{N}'’+#.]*[\p{L}\p{N}+#]|[\p{L}]{1}/gu) || [];
   const out = new Map();
   const keep = (w) => w.length >= 3 && !STOPWORDS.has(w.toLowerCase()) && !/^\d+$/.test(w);
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    if (!keep(w)) continue;
-    const key = w.toLowerCase();
-    if (!out.has(key)) out.set(key, w);
-    const next = words[i + 1];
-    if (next && keep(next)) {
-      const bi = `${w} ${next}`;
-      if (!out.has(bi.toLowerCase())) out.set(bi.toLowerCase(), bi);
+  // Two-word phrases never cross punctuation: "Trail, Colorado" is not a phrase.
+  for (const segment of (text || '').split(/[,.;:!?|()[\]{}"“”·–—\/]|\s-\s/)) {
+    const words = segment.match(/[\p{L}][\p{L}\p{N}'’+#]*/gu) || [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (!keep(w)) continue;
+      if (!out.has(w.toLowerCase())) out.set(w.toLowerCase(), w);
+      const next = words[i + 1];
+      if (next && keep(next)) {
+        const bi = `${w} ${next}`;
+        if (!out.has(bi.toLowerCase())) out.set(bi.toLowerCase(), bi);
+      }
     }
   }
   return out; // lowercase key -> display form

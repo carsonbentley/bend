@@ -126,7 +126,8 @@ function nameCandidates(members, items, allItems) {
     .filter(([, c]) => c >= minHits)
     .map(([k, c]) => {
       const words = k.split(' ').length;
-      return { text: display.get(k), score: (c / members.length) * Math.log(1 + N / (df.get(k) || 1)) * (words > 1 ? 1.15 : 1) };
+      const coverage = c / members.length;
+      return { text: display.get(k), coverage, score: coverage * Math.log(1 + N / (df.get(k) || 1)) * (words > 1 ? 1.15 : 1) };
     })
     .sort((a, b) => b.score - a.score);
   // Drop a word when a two-word phrase containing it scores as well.
@@ -136,7 +137,7 @@ function nameCandidates(members, items, allItems) {
     kept.push(p);
     if (kept.length >= 6) break;
   }
-  return { site: null, phrases: kept.map((p) => p.text) };
+  return { site: null, phrases: kept.map((p) => p.text), coverage: kept.map((p) => p.coverage) };
 }
 
 function mostCommon(list) {
@@ -155,7 +156,7 @@ function titleSuffix(titles) {
 // Site name when the group is one site; otherwise the candidate phrase
 // closest in meaning to the group as a whole (KeyBERT-style).
 async function nameGroup(members, items, embed) {
-  const { site, phrases: candidates } = nameCandidates(members, items, items);
+  const { site, phrases: candidates, coverage } = nameCandidates(members, items, items);
   if (site) return site;
   if (!candidates.length) return null;
   const dim = items[members[0]].vec.length;
@@ -164,8 +165,11 @@ async function nameGroup(members, items, embed) {
   const norm = Math.sqrt(centroid.reduce((a, v) => a + v * v, 0)) || 1;
   const c = centroid.map((v) => v / norm);
   const vecs = await embed(candidates);
+  // Closest in meaning to the whole group, nudged toward phrases that more of
+  // the group's tabs actually mention.
+  const fit = (i) => dot(vecs[i], c) + 0.25 * coverage[i];
   let best = 0;
-  for (let i = 1; i < candidates.length; i++) if (dot(vecs[i], c) > dot(vecs[best], c)) best = i;
+  for (let i = 1; i < candidates.length; i++) if (fit(i) > fit(best)) best = i;
   return titleCase(candidates[best]);
 }
 
