@@ -21,7 +21,7 @@ function defaultState() {
       archiveAfterHours: 12,
       searchUrl: 'https://www.google.com/search?q=%s',
       sidebarVisible: true,
-      sidebarWidth: 260,
+      sidebarWidth: 240,
     },
     activeSpaceId: spaceId,
     spaces: [
@@ -54,6 +54,7 @@ class Store {
       if (raw && raw.version === 1 && Array.isArray(raw.spaces) && raw.spaces.length) {
         const base = defaultState();
         raw.settings = { ...base.settings, ...raw.settings };
+        if (raw.settings.sidebarWidth === 260) raw.settings.sidebarWidth = 240; // old default
         raw.archive = raw.archive || [];
         raw.history = raw.history || [];
         raw.favorites = raw.favorites || [];
