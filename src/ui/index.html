@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>Drift</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <aside id="sidebar">
+      <header id="toolbar">
+        <div class="drag"></div>
+        <button id="btn-sidebar" title="Hide sidebar (⌘/Ctrl+S)">⇤</button>
+        <button id="btn-back" title="Back (⌘/Ctrl+[)">←</button>
+        <button id="btn-forward" title="Forward (⌘/Ctrl+])">→</button>
+        <button id="btn-reload" title="Reload (⌘/Ctrl+R)">↻</button>
+      </header>
+
+      <button id="url-pill" title="Edit address (⌘/Ctrl+L)"></button>
+
+      <div id="space-title"></div>
+
+      <section id="pinned" class="tab-section" data-pinned="true"></section>
+      <div class="divider"></div>
+      <button id="new-tab" class="row ghost">＋ New Tab</button>
+      <section id="tabs" class="tab-section" data-pinned="false"></section>
+
+      <section id="archive-panel" hidden>
+        <div class="archive-head">
+          <span>Archived tabs</span>
+          <button id="archive-clear" class="link">Clear</button>
+        </div>
+        <div id="archive-list"></div>
+      </section>
+
+      <footer id="footer">
+        <button id="btn-archive" title="Archived tabs">🗄</button>
+        <div id="spaces"></div>
+        <button id="btn-new-space" title="New space">＋</button>
+      </footer>
+    </aside>
+
+    <div id="overlay" hidden>
+      <div id="palette">
+        <input id="palette-input" spellcheck="false" autocomplete="off" placeholder="Search or enter address" />
+        <div id="palette-results"></div>
+      </div>
+    </div>
+
+    <script src="ui.js"></script>
+  </body>
+</html>
