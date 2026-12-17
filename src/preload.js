@@ -37,6 +37,7 @@ const SEND_CHANNELS = new Set([
   'group:menu',
   'group:toggle',
   'group:rename',
+  'import:arc',
   'space:cycle',
   'peek',
   'mini:new',
