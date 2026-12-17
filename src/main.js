@@ -16,6 +16,8 @@ const {
 const path = require('path');
 const { Store } = require('./store');
 const { Grouper, siteOf } = require('./grouper');
+const { loadArcData, findArc, ARC_DIR } = require('./importers/arc');
+const { applyImport, describe } = require('./importers/apply');
 
 const isMac = process.platform === 'darwin';
 const CONTENT_INSET = 10; // gap around the page so it reads as a card on the space color
@@ -284,7 +286,7 @@ function pushState() {
   const wc = activeWebContents();
   uiView.webContents.send('state', {
     ...store.state,
-    history: store.state.history.slice(0, 300),
+    history: store.state.history.slice(0, 1500),
     platform: process.platform,
     loading: [...loading],
     loaded: [...views.keys()],
@@ -724,6 +726,50 @@ function showTabMenu(tabId) {
   Menu.buildFromTemplate(template).popup({ window: win });
 }
 
+// ---------------------------------------------------------------------------
+// Import
+
+async function importFromArc() {
+  const isEmpty = (d) => !d || (!d.favorites.length && !d.history.length && !d.spaces.some((sp) => sp.pinned.length || sp.today.length));
+  let data = null;
+  let file = null;
+  let problem = null;
+  if (findArc()) {
+    try {
+      data = loadArcData();
+    } catch (err) {
+      problem = err;
+    }
+  }
+  // No Arc folder, or Arc changed its format: fall back to Arc's own export file.
+  if (isEmpty(data)) {
+    const picked = await dialog.showOpenDialog(win, {
+      title: 'Import from Arc',
+      message: problem
+        ? 'Bend couldn’t read Arc’s sidebar directly. Pick the file from Arc → Settings → Advanced → Export Data.'
+        : 'Arc’s data folder wasn’t found. Pick the file from Arc → Settings → Advanced → Export Data, or a StorableSidebar.json.',
+      properties: ['openFile'],
+      filters: [{ name: 'Arc export', extensions: ['md', 'json'] }],
+    });
+    if (picked.canceled || !picked.filePaths[0]) return;
+    file = picked.filePaths[0];
+    try {
+      data = loadArcData({ file });
+    } catch (err) {
+      dialog.showMessageBox(win, { type: 'error', message: 'Couldn’t read Arc’s data', detail: String(err.message || err) });
+      return;
+    }
+  }
+  const counts = applyImport(store, data);
+  refresh();
+  const where = file ? '' : `\n\nRead from ${ARC_DIR.replace(require('os').homedir(), '~')}.`;
+  dialog.showMessageBox(win, {
+    type: 'info',
+    message: 'Imported from Arc',
+    detail: `Added ${describe(counts)}.${where}\n\nPasswords aren’t imported. Export them from Arc at arc://password-manager/settings and import the file into Apple Passwords or your password manager.`,
+  });
+}
+
 function showGroupMenu(groupId) {
   const space = store.activeSpace();
   const group = (space.groups || []).find((g) => g.id === groupId);
@@ -873,6 +919,8 @@ function buildMenu() {
         { label: 'New Folder', accelerator: 'CmdOrCtrl+Alt+Shift+N', click: createFolder },
         { label: 'Clear Today’s Tabs', accelerator: 'CmdOrCtrl+Shift+K', click: clearTodayTabs },
         autoGroupMenuItem(),
+        { type: 'separator' },
+        { label: 'Import from Arc…', click: importFromArc },
         { label: 'Copy URL', accelerator: 'CmdOrCtrl+Shift+C', click: () => activeTab() && clipboard.writeText(activeTab().url) },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
@@ -941,6 +989,7 @@ function registerIpc() {
   on('fav:reorder', reorderFavorite);
   on('folder:create', createFolder);
   on('group:menu', showGroupMenu);
+  on('import:arc', importFromArc);
   on('group:toggle', (id) => {
     const group = (store.activeSpace().groups || []).find((g) => g.id === id);
     if (group) {

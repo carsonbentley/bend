@@ -664,6 +664,7 @@ function commands() {
     { label: 'New Space', run: () => api.send('space:create') },
     { label: 'New Folder', run: () => api.send('folder:create') },
     { label: 'New Mini Window', run: () => api.send('mini:new') },
+    { label: 'Import from Arc', run: () => api.send('import:arc') },
     { label: `Rename Space “${space.name}”`, run: () => startRename('space', space.id) },
     {
       label: 'Change Space Color',

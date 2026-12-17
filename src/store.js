@@ -7,7 +7,7 @@ const crypto = require('crypto');
 
 const SPACE_COLORS = ['#7c6cf2', '#e8735a', '#3fa37a', '#3a8ee6', '#d4a72c', '#c95fa8'];
 const MAX_ARCHIVE = 200;
-const MAX_HISTORY = 1000;
+const MAX_HISTORY = 5000; // room for history imported from another browser
 
 function newId() {
   return crypto.randomUUID();
@@ -45,6 +45,7 @@ function defaultState() {
 
 class Store {
   constructor(dir) {
+    this.maxHistory = MAX_HISTORY;
     this.file = path.join(dir, 'state.json');
     this.state = this.load();
     this.saveTimer = null;

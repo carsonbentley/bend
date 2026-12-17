@@ -38,6 +38,15 @@ Today's tabs group themselves into named folders by topic, all the time, like Ar
 
 `npm run eval:grouping` scores the grouping against 72 hand-labeled tabs in `eval/tabs.json` (pairwise precision 0.99, recall 0.79 with the shipped settings). The **Tab grouping eval** GitHub Action runs it on every change to the grouper.
 
+## Importing from Arc
+
+File → **Import from Arc…** (or "Import from Arc" in the command bar) copies your Arc setup into Bend. Run it before Arc shuts down on December 22, 2026.
+
+- Bend reads Arc's files on your Mac directly: `~/Library/Application Support/Arc/StorableSidebar.json` for spaces, pinned tabs, folders, open tabs and favorites, and `User Data/Default/History` for the last 5,000 pages you visited. Arc can stay open.
+- If Arc's folder is gone or unreadable, Bend asks for the file from Arc → Settings → Advanced → Export Data. That file has spaces, favorites and folders but no titles or history.
+- Spaces are matched by name and tabs by URL, so running it twice doesn't duplicate anything.
+- Passwords aren't imported, because Bend doesn't store passwords. Export them from `arc://password-manager/settings` and import the CSV into Apple Passwords or your password manager.
+
 ## Keyboard shortcuts
 
 ⌘ on macOS, Ctrl on Windows and Linux.
