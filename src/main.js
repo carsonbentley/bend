@@ -1,5 +1,6 @@
-// Main process: owns the window, one WebContentsView per open tab, and the
-// sidebar/command-bar UI view that sits beside (or, for the command bar, over) them.
+// Main process: owns the window, one WebContentsView per open tab, the
+// sidebar/command-bar UI view, and the small "mini" windows used for links
+// opened from other apps.
 
 const {
   app,
@@ -17,6 +18,7 @@ const { Store } = require('./store');
 
 const isMac = process.platform === 'darwin';
 const CONTENT_INSET = 8; // gap around the page so it reads as a card on the space color
+const PEEK_STRIP = 10; // width of the hover strip that reveals a hidden sidebar
 const ALWAYS_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
 
 // Some sites (Google sign-in in particular) refuse browsers that announce Electron.
@@ -28,13 +30,15 @@ let store;
 let win;
 let uiView;
 let overlayOpen = false;
+let peeking = false;
 const views = new Map(); // tabId -> WebContentsView
 const loading = new Set(); // tabIds currently loading
 const permissionDecisions = new Map(); // "origin|permission" -> boolean, for this run only
 const configuredSessions = new Set();
+const pendingUrls = []; // links opened from other apps before we were ready
 
 // ---------------------------------------------------------------------------
-// URL helpers
+// Helpers
 
 function toUrl(input) {
   const text = input.trim();
@@ -45,11 +49,22 @@ function toUrl(input) {
   return store.state.settings.searchUrl.replace('%s', encodeURIComponent(text));
 }
 
+// The window behind the sidebar and page cards: the space color, darkened.
+function themeBase(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (c) => Math.round(c * 0.22 + 14 * 0.78);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
 // ---------------------------------------------------------------------------
 // Sessions: each space is its own profile, so logins and cookies stay separate.
+// Favorites are shared by every space and get a profile of their own.
 
-function sessionFor(spaceId) {
-  const partition = `persist:space-${spaceId}`;
+function sessionFor(key) {
+  const partition = `persist:space-${key}`;
   const ses = session.fromPartition(partition);
   if (!configuredSessions.has(partition)) {
     configuredSessions.add(partition);
@@ -80,6 +95,10 @@ function sessionFor(spaceId) {
   return ses;
 }
 
+function sessionKeyFor(found) {
+  return found.favorite ? 'favorites' : found.space.id;
+}
+
 // ---------------------------------------------------------------------------
 // Tab views
 
@@ -87,17 +106,16 @@ function getView(tabId) {
   if (views.has(tabId)) return views.get(tabId);
   const found = store.findTab(tabId);
   if (!found) return null;
-  const { space, tab } = found;
 
   const view = new WebContentsView({
     webPreferences: {
-      session: sessionFor(space.id),
+      session: sessionFor(sessionKeyFor(found)),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
     },
   });
-  if (typeof view.setBorderRadius === 'function') view.setBorderRadius(10);
+  if (typeof view.setBorderRadius === 'function') view.setBorderRadius(8);
   const wc = view.webContents;
 
   const update = (patch) => {
@@ -130,21 +148,20 @@ function getView(tabId) {
   });
   wc.on('focus', () => touchTab(tabId));
 
-  // Links that want a new window open as a new tab in the same space.
+  // Links that want a new window open as a new tab in the current space.
   wc.setWindowOpenHandler(({ url, disposition }) => {
     const current = store.findTab(tabId);
-    if (current) {
-      const newTab = store.addTab(current.space.id, url);
-      if (disposition !== 'background-tab') activateTab(newTab.id);
-      else pushState();
-    }
+    const spaceId = current?.space?.id || store.state.activeSpaceId;
+    const newTab = store.addTab(spaceId, url);
+    if (disposition !== 'background-tab') activateTab(newTab.id);
+    else pushState();
     return { action: 'deny' };
   });
 
-  wc.on('context-menu', (_e, params) => showPageMenu(tabId, params));
+  wc.on('context-menu', (_e, params) => showPageMenu(wc, params, tabId));
 
   views.set(tabId, view);
-  wc.loadURL(tab.url).catch(() => {}); // load errors show as an error page in the tab
+  wc.loadURL(found.tab.url).catch(() => {}); // load errors show as an error page in the tab
   return view;
 }
 
@@ -193,7 +210,7 @@ function layout() {
     if (child !== uiView && !wanted.has(child)) win.contentView.removeChildView(child);
   }
 
-  const left = sidebar + (sidebar ? 0 : CONTENT_INSET);
+  const left = sidebar || CONTENT_INSET;
   const areaW = Math.max(0, width - left - CONTENT_INSET);
   const areaH = Math.max(0, height - CONTENT_INSET * 2);
   const gap = CONTENT_INSET;
@@ -206,10 +223,13 @@ function layout() {
     view.setBounds({ x: left + i * (each + gap), y: CONTENT_INSET, width: each, height: areaH });
   });
 
-  // The UI view goes on top so the command bar can draw over pages.
+  // The UI view goes on top so the command bar and a peeking sidebar can draw over pages.
   win.contentView.addChildView(uiView);
-  uiView.setBounds(overlayOpen ? { x: 0, y: 0, width, height } : { x: 0, y: 0, width: sidebar, height });
-  win.setBackgroundColor(space.color);
+  let uiWidth = sidebar;
+  if (overlayOpen) uiWidth = width;
+  else if (!sidebarVisible) uiWidth = peeking ? sidebarWidth + 12 : PEEK_STRIP;
+  uiView.setBounds({ x: 0, y: 0, width: uiWidth, height });
+  win.setBackgroundColor(themeBase(space.color));
 }
 
 // ---------------------------------------------------------------------------
@@ -220,8 +240,11 @@ function pushState() {
   const wc = activeWebContents();
   uiView.webContents.send('state', {
     ...store.state,
+    history: store.state.history.slice(0, 300),
     platform: process.platform,
     loading: [...loading],
+    loaded: [...views.keys()],
+    peeking,
     nav: {
       canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
       canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
@@ -240,15 +263,13 @@ function refresh() {
 function activateTab(tabId) {
   const found = store.findTab(tabId);
   if (!found) return;
-  const { space, tab } = found;
+  const space = found.favorite ? store.activeSpace() : found.space;
   store.state.activeSpaceId = space.id;
-  if (space.splitTabId === tabId) {
-    // Clicking the right-hand pane's tab just focuses it.
-  } else if (space.splitTabId && space.activeTabId !== tabId) {
+  if (space.splitTabId && space.splitTabId !== tabId && space.activeTabId !== tabId) {
     space.splitTabId = null; // picking another tab leaves split view
   }
   if (space.splitTabId !== tabId) space.activeTabId = tabId;
-  tab.lastActive = Date.now();
+  found.tab.lastActive = Date.now();
   store.save();
   refresh();
   getView(tabId)?.webContents.focus();
@@ -272,16 +293,20 @@ function navigateActive(input) {
 
 function closeTab(tabId) {
   if (!tabId) return;
+  const found = store.findTab(tabId);
+  if (!found) return;
   destroyView(tabId);
-  store.removeTab(tabId);
+  if (found.favorite) store.forgetActive(tabId); // favorites stay; closing just unloads them
+  else store.removeTab(tabId);
   refresh();
 }
 
 function togglePin(tabId) {
   const found = store.findTab(tabId);
-  if (!found) return;
+  if (!found || found.favorite) return;
   const { space, tab } = found;
   tab.pinned = !tab.pinned;
+  if (!tab.pinned) delete tab.folderId;
   // Keep pinned tabs together at the top of the list.
   space.tabs = [...space.tabs.filter((t) => t.pinned), ...space.tabs.filter((t) => !t.pinned)];
   store.save();
@@ -291,7 +316,7 @@ function togglePin(tabId) {
 function moveTab(tabId, toSpaceId) {
   const found = store.findTab(tabId);
   const target = store.space(toSpaceId);
-  if (!found || !target || found.space.id === toSpaceId) return;
+  if (!found || found.favorite || !target || found.space.id === toSpaceId) return;
   const url = found.tab.url;
   // A tab can't change session, so it reopens in the target space's profile.
   destroyView(tabId);
@@ -299,11 +324,13 @@ function moveTab(tabId, toSpaceId) {
   openTab(url, { spaceId: toSpaceId });
 }
 
-function reorderTab(tabId, beforeTabId, pinned) {
+function reorderTab(tabId, beforeTabId, pinned, folderId) {
   const found = store.findTab(tabId);
-  if (!found) return;
+  if (!found || found.favorite) return;
   const { space, tab } = found;
-  tab.pinned = !!pinned;
+  tab.pinned = !!pinned || !!folderId;
+  if (folderId && space.folders.some((f) => f.id === folderId)) tab.folderId = folderId;
+  else delete tab.folderId;
   const rest = space.tabs.filter((t) => t.id !== tabId);
   const idx = beforeTabId ? rest.findIndex((t) => t.id === beforeTabId) : -1;
   if (idx === -1) rest.push(tab);
@@ -313,10 +340,55 @@ function reorderTab(tabId, beforeTabId, pinned) {
   refresh();
 }
 
+function addFavorite(tabId) {
+  const found = store.findTab(tabId);
+  if (!found || found.favorite) return;
+  const { url, title, favicon } = found.tab;
+  destroyView(tabId);
+  store.removeTab(tabId, { archive: false });
+  // Favorites have their own profile, so the page reloads there.
+  const fav = store.addFavorite(url, { title, favicon });
+  activateTab(fav.id);
+}
+
+function removeFavorite(favId) {
+  const fav = store.state.favorites.find((f) => f.id === favId);
+  if (!fav) return;
+  destroyView(favId);
+  store.removeFavorite(favId);
+  const tab = store.addTab(store.state.activeSpaceId, fav.url, { pinned: true });
+  tab.title = fav.title;
+  tab.favicon = fav.favicon;
+  refresh();
+}
+
+function reorderFavorite(favId, beforeId) {
+  const favs = store.state.favorites;
+  const fav = favs.find((f) => f.id === favId);
+  if (!fav) return;
+  const rest = favs.filter((f) => f.id !== favId);
+  const idx = beforeId ? rest.findIndex((f) => f.id === beforeId) : -1;
+  if (idx === -1) rest.push(fav);
+  else rest.splice(idx, 0, fav);
+  store.state.favorites = rest;
+  store.save();
+  pushState();
+}
+
+function clearTodayTabs() {
+  const space = store.activeSpace();
+  for (const tab of space.tabs.filter((t) => !t.pinned)) {
+    destroyView(tab.id);
+    store.removeTab(tab.id);
+  }
+  refresh();
+  if (!space.activeTabId) openCommandBar('new');
+}
+
 function openSplit(tabId) {
   const space = store.activeSpace();
   if (!space.activeTabId || tabId === space.activeTabId) return;
-  if (!space.tabs.some((t) => t.id === tabId)) return;
+  if (!store.findTab(tabId)) return;
   space.splitTabId = tabId;
   touchTab(tabId);
   store.save();
@@ -350,6 +422,12 @@ function switchSpaceByIndex(i) {
   if (space) switchSpace(space.id);
 }
 
+function cycleSpace(step) {
+  const spaces = store.state.spaces;
+  const i = spaces.findIndex((s) => s.id === store.state.activeSpaceId);
+  switchSpace(spaces[(i + step + spaces.length) % spaces.length].id);
+}
+
 function deleteSpace(spaceId) {
   const space = store.space(spaceId);
   if (!space || store.state.spaces.length <= 1) return;
@@ -368,6 +446,12 @@ function deleteSpace(spaceId) {
   refresh();
 }
 
+function createFolder() {
+  const folder = store.addFolder(store.state.activeSpaceId, 'New Folder');
+  pushState();
+  uiView.webContents.send('rename-folder', folder.id);
+}
+
 function restoreArchived(index) {
   const entry = store.state.archive[index];
   if (!entry) return;
@@ -380,13 +464,21 @@ function restoreArchived(index) {
 }
 
 function setOverlay(open) {
+  if (!open && overlayOpen && uiView) uiView.webContents.send('command-bar-close');
   overlayOpen = open;
   layout();
   if (open) uiView.webContents.focus();
   else activeWebContents()?.focus();
 }
 
+function setPeek(open) {
+  if (store.state.settings.sidebarVisible || peeking === open) return;
+  peeking = open;
+  refresh();
+}
+
 function openCommandBar(mode) {
+  if (!win) return;
   setOverlay(true);
   const tab = activeTab();
   uiView.webContents.send('command-bar', { mode, url: mode === 'current' && tab ? tab.url : '' });
@@ -394,6 +486,8 @@ function openCommandBar(mode) {
 
 function setSidebar(visible) {
   store.state.settings.sidebarVisible = visible;
+  peeking = false;
+  if (overlayOpen) setOverlay(false);
   store.save();
   refresh();
 }
@@ -409,15 +503,143 @@ function archiveStaleTabs() {
 }
 
 // ---------------------------------------------------------------------------
+// Mini windows: a link from another app opens in a small window with just an
+// address and an "Open in <space>" button, so it doesn't clutter the sidebar.
+
+function openMiniWindow(url) {
+  if (!store) {
+    pendingUrls.push(url);
+    return;
+  }
+  const space = store.activeSpace();
+  const mini = new BaseWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 400,
+    minHeight: 300,
+    title: 'Bend',
+    autoHideMenuBar: true,
+    backgroundColor: themeBase(space.color),
+    ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 13 } } : {}),
+  });
+  const bar = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
+  });
+  bar.setBackgroundColor('#00000000');
+  const page = new WebContentsView({
+    webPreferences: { session: sessionFor(space.id), contextIsolation: true, sandbox: true },
+  });
+  if (typeof page.setBorderRadius === 'function') page.setBorderRadius(8);
+  mini.contentView.addChildView(page);
+  mini.contentView.addChildView(bar);
+
+  const BAR = 40;
+  const place = () => {
+    const { width, height } = mini.getContentBounds();
+    bar.setBounds({ x: 0, y: 0, width, height: BAR });
+    page.setBounds({ x: 6, y: BAR, width: width - 12, height: height - BAR - 6 });
+  };
+  place();
+  mini.on('resize', place);
+
+  const send = () => {
+    if (bar.webContents.isDestroyed() || page.webContents.isDestroyed()) return;
+    const s = store.activeSpace();
+    bar.webContents.send('mini-state', {
+      url: page.webContents.getURL(),
+      title: page.webContents.getTitle(),
+      spaceName: s.name,
+      spaceColor: s.color,
+      platform: process.platform,
+    });
+  };
+  page.webContents.on('did-navigate', send);
+  page.webContents.on('did-navigate-in-page', send);
+  page.webContents.on('page-title-updated', send);
+  page.webContents.setWindowOpenHandler(({ url: next }) => {
+    page.webContents.loadURL(next).catch(() => {});
+    return { action: 'deny' };
+  });
+  page.webContents.on('context-menu', (_e, params) => showPageMenu(page.webContents, params, null));
+  bar.webContents.on('did-finish-load', send);
+  bar.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  const onIpc = (handler) => (event, ...args) => {
+    if (event.sender === bar.webContents) handler(...args);
+  };
+  const openInSpace = onIpc(() => {
+    const current = page.webContents.getURL() || url;
+    mini.close();
+    if (!win) createWindow();
+    openTab(current);
+    win.focus();
+  });
+  const navigate = onIpc((input) => {
+    const next = toUrl(input);
+    if (next) page.webContents.loadURL(next).catch(() => {});
+  });
+  const copy = onIpc(() => clipboard.writeText(page.webContents.getURL()));
+  ipcMain.on('mini:open-in-space', openInSpace);
+  ipcMain.on('mini:navigate', navigate);
+  ipcMain.on('mini:copy', copy);
+
+  mini.on('closed', () => {
+    ipcMain.removeListener('mini:open-in-space', openInSpace);
+    ipcMain.removeListener('mini:navigate', navigate);
+    ipcMain.removeListener('mini:copy', copy);
+    if (!page.webContents.isDestroyed()) page.webContents.close();
+    if (!bar.webContents.isDestroyed()) bar.webContents.close();
+  });
+
+  bar.webContents.loadFile(path.join(__dirname, 'ui', 'mini.html'));
+  if (url) page.webContents.loadURL(url).catch(() => {});
+  else page.webContents.loadURL('about:blank').catch(() => {});
+  mini.focus();
+}
+
+// ---------------------------------------------------------------------------
 // Context menus
 
 function showTabMenu(tabId) {
   const found = store.findTab(tabId);
   if (!found) return;
   const { space, tab } = found;
+
+  if (found.favorite) {
+    Menu.buildFromTemplate([
+      { label: 'Remove from Favorites', click: () => removeFavorite(tabId) },
+      { label: 'Copy Link', click: () => clipboard.writeText(tab.url) },
+      { type: 'separator' },
+      { label: 'Unload', enabled: views.has(tabId), click: () => closeTab(tabId) },
+    ]).popup({ window: win });
+    return;
+  }
+
   const others = store.state.spaces.filter((s) => s.id !== space.id);
+  const folders = space.folders;
   const template = [
+    { label: 'Add to Favorites', click: () => addFavorite(tabId) },
     { label: tab.pinned ? 'Unpin' : 'Pin', click: () => togglePin(tabId) },
+    {
+      label: 'Move to Folder',
+      submenu: [
+        ...folders.map((f) => ({
+          label: f.name,
+          type: 'checkbox',
+          checked: tab.folderId === f.id,
+          click: () => reorderTab(tabId, null, true, f.id),
+        })),
+        ...(folders.length ? [{ type: 'separator' }] : []),
+        {
+          label: 'New Folder',
+          click: () => {
+            const folder = store.addFolder(space.id, 'New Folder');
+            reorderTab(tabId, null, true, folder.id);
+            uiView.webContents.send('rename-folder', folder.id);
+          },
+        },
+      ],
+    },
     {
       label: 'Open in Split View',
       enabled: space.id === store.state.activeSpaceId && !!space.activeTabId && space.activeTabId !== tabId,
@@ -435,26 +657,45 @@ function showTabMenu(tabId) {
   Menu.buildFromTemplate(template).popup({ window: win });
 }
 
+function showFolderMenu(folderId) {
+  const space = store.activeSpace();
+  Menu.buildFromTemplate([
+    { label: 'Rename…', click: () => uiView.webContents.send('rename-folder', folderId) },
+    {
+      label: 'Delete Folder',
+      click: () => {
+        store.removeFolder(space.id, folderId);
+        refresh();
+      },
+    },
+  ]).popup({ window: win });
+}
+
 function showSpaceMenu(spaceId) {
   const template = [
-    { label: 'Rename…', click: () => uiView.webContents.send('rename-space', spaceId) },
+    { label: 'New Folder', click: createFolder },
+    { label: 'Rename Space…', click: () => uiView.webContents.send('rename-space', spaceId) },
     { label: 'Delete Space', enabled: store.state.spaces.length > 1, click: () => deleteSpace(spaceId) },
   ];
   Menu.buildFromTemplate(template).popup({ window: win });
 }
 
-function showPageMenu(tabId, params) {
-  const wc = views.get(tabId)?.webContents;
-  if (!wc) return;
+function showPageMenu(wc, params, tabId) {
   const template = [];
+  const parent = BaseWindow.getAllWindows().find((w) => w.contentView.children.some((c) => c.webContents === wc)) || win;
   if (params.linkURL) {
     template.push(
       { label: 'Open Link in New Tab', click: () => openTab(params.linkURL, { background: true }) },
-      { label: 'Open Link in Split View', click: () => {
-        const found = store.findTab(tabId);
-        const tab = store.addTab(found.space.id, params.linkURL);
-        openSplit(tab.id);
-      } },
+      ...(tabId
+        ? [{
+            label: 'Open Link in Split View',
+            click: () => {
+              const tab = store.addTab(store.state.activeSpaceId, params.linkURL);
+              openSplit(tab.id);
+            },
+          }]
+        : []),
+      { label: 'Open Link in Mini Window', click: () => openMiniWindow(params.linkURL) },
       { label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) },
       { type: 'separator' },
     );
@@ -475,7 +716,7 @@ function showPageMenu(tabId, params) {
     { type: 'separator' },
     { label: 'Inspect', click: () => wc.inspectElement(params.x, params.y) },
   );
-  Menu.buildFromTemplate(template).popup({ window: win });
+  Menu.buildFromTemplate(template).popup({ window: parent });
 }
 
 // ---------------------------------------------------------------------------
@@ -493,11 +734,18 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => openCommandBar('new') },
+        { label: 'New Mini Window', accelerator: 'CmdOrCtrl+Alt+N', click: () => openMiniWindow('') },
         { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => openCommandBar('current') },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => closeTab(activeTab()?.id) },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => {
+          const focused = BaseWindow.getFocusedWindow();
+          if (focused && focused !== win) focused.close();
+          else closeTab(activeTab()?.id);
+        } },
         { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => restoreArchived(0) },
         { type: 'separator' },
         { label: 'Pin / Unpin Tab', accelerator: 'CmdOrCtrl+D', click: () => activeTab() && togglePin(activeTab().id) },
+        { label: 'New Folder', accelerator: 'CmdOrCtrl+Alt+Shift+N', click: createFolder },
+        { label: 'Clear Today’s Tabs', accelerator: 'CmdOrCtrl+Shift+K', click: clearTodayTabs },
         { label: 'Copy URL', accelerator: 'CmdOrCtrl+Shift+C', click: () => activeTab() && clipboard.writeText(activeTab().url) },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
@@ -524,7 +772,15 @@ function buildMenu() {
         { role: 'togglefullscreen' },
       ],
     },
-    { label: 'Spaces', submenu: spaceItems },
+    {
+      label: 'Spaces',
+      submenu: [
+        { label: 'Next Space', accelerator: 'Ctrl+Tab', click: () => cycleSpace(1) },
+        { label: 'Previous Space', accelerator: 'Ctrl+Shift+Tab', click: () => cycleSpace(-1) },
+        { type: 'separator' },
+        ...spaceItems,
+      ],
+    },
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -537,28 +793,55 @@ function zoom(delta) {
 }
 
 // ---------------------------------------------------------------------------
-// IPC from the UI
+// IPC from the sidebar UI. Messages from any other page are ignored.
 
 function registerIpc() {
-  ipcMain.on('ui-ready', pushState);
-  ipcMain.on('tab:activate', (_e, id) => activateTab(id));
-  ipcMain.on('tab:close', (_e, id) => closeTab(id));
-  ipcMain.on('tab:pin', (_e, id) => togglePin(id));
-  ipcMain.on('tab:menu', (_e, id) => showTabMenu(id));
-  ipcMain.on('tab:reorder', (_e, id, beforeId, pinned) => reorderTab(id, beforeId, pinned));
-  ipcMain.on('tab:open', (_e, input) => openTab(input));
-  ipcMain.on('tab:navigate', (_e, input) => navigateActive(input));
-  ipcMain.on('split:open', (_e, id) => openSplit(id));
-  ipcMain.on('split:close', closeSplit);
-  ipcMain.on('nav:back', () => activeWebContents()?.navigationHistory.goBack());
-  ipcMain.on('nav:forward', () => activeWebContents()?.navigationHistory.goForward());
-  ipcMain.on('nav:reload', () => activeWebContents()?.reload());
-  ipcMain.on('space:switch', (_e, id) => switchSpace(id));
-  ipcMain.on('space:create', (_e, name) => {
+  const fromUi = (handler) => (event, ...args) => {
+    if (uiView && event.sender === uiView.webContents) handler(...args);
+  };
+  const on = (channel, handler) => ipcMain.on(channel, fromUi(handler));
+
+  on('ui-ready', pushState);
+  on('tab:activate', activateTab);
+  on('tab:close', closeTab);
+  on('tab:pin', togglePin);
+  on('tab:menu', showTabMenu);
+  on('tab:reorder', reorderTab);
+  on('tab:open', (input) => openTab(input));
+  on('tab:navigate', navigateActive);
+  on('tabs:clear', clearTodayTabs);
+  on('fav:add', addFavorite);
+  on('fav:reorder', reorderFavorite);
+  on('folder:create', createFolder);
+  on('folder:menu', showFolderMenu);
+  on('folder:toggle', (id) => {
+    const folder = store.activeSpace().folders.find((f) => f.id === id);
+    if (folder) {
+      folder.collapsed = !folder.collapsed;
+      store.save();
+      pushState();
+    }
+  });
+  on('folder:rename', (id, name) => {
+    const folder = store.activeSpace().folders.find((f) => f.id === id);
+    if (folder && name.trim()) {
+      folder.name = name.trim();
+      store.save();
+      pushState();
+    }
+  });
+  on('split:open', openSplit);
+  on('split:close', closeSplit);
+  on('nav:back', () => activeWebContents()?.navigationHistory.goBack());
+  on('nav:forward', () => activeWebContents()?.navigationHistory.goForward());
+  on('nav:reload', () => activeWebContents()?.reload());
+  on('space:switch', switchSpace);
+  on('space:cycle', cycleSpace);
+  on('space:create', (name) => {
     const space = store.addSpace(name || `Space ${store.state.spaces.length + 1}`);
     switchSpace(space.id);
   });
-  ipcMain.on('space:rename', (_e, id, name) => {
+  on('space:rename', (id, name) => {
     const space = store.space(id);
     if (space && name.trim()) {
       space.name = name.trim();
@@ -566,7 +849,7 @@ function registerIpc() {
       pushState();
     }
   });
-  ipcMain.on('space:color', (_e, id, color) => {
+  on('space:color', (id, color) => {
     const space = store.space(id);
     if (space && /^#[0-9a-f]{6}$/i.test(color)) {
       space.color = color;
@@ -574,21 +857,23 @@ function registerIpc() {
       refresh();
     }
   });
-  ipcMain.on('space:menu', (_e, id) => showSpaceMenu(id));
-  ipcMain.on('archive:restore', (_e, index) => restoreArchived(index));
-  ipcMain.on('archive:clear', () => {
+  on('space:menu', showSpaceMenu);
+  on('archive:restore', restoreArchived);
+  on('archive:clear', () => {
     store.state.archive = [];
     store.save();
     pushState();
   });
-  ipcMain.on('settings:archiveAfter', (_e, hours) => {
+  on('settings:archiveAfter', (hours) => {
     store.state.settings.archiveAfterHours = Number(hours) || 0;
     store.save();
     pushState();
   });
-  ipcMain.on('sidebar:toggle', () => setSidebar(!store.state.settings.sidebarVisible));
-  ipcMain.on('overlay', (_e, open) => setOverlay(!!open));
-  ipcMain.on('command-bar', (_e, mode) => openCommandBar(mode));
+  on('sidebar:toggle', () => setSidebar(!store.state.settings.sidebarVisible));
+  on('peek', (open) => setPeek(!!open));
+  on('overlay', (open) => setOverlay(!!open));
+  on('command-bar', openCommandBar);
+  on('mini:new', () => openMiniWindow(''));
 }
 
 // ---------------------------------------------------------------------------
@@ -601,8 +886,9 @@ function createWindow() {
     minWidth: 700,
     minHeight: 400,
     title: 'Bend',
-    backgroundColor: store.activeSpace().color,
-    ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : {}),
+    autoHideMenuBar: true,
+    backgroundColor: themeBase(store.activeSpace().color),
+    ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 16 } } : {}),
   });
 
   uiView = new WebContentsView({
@@ -623,34 +909,59 @@ function createWindow() {
 
   win.on('resize', layout);
   win.on('closed', () => {
+    for (const id of [...views.keys()]) destroyView(id);
     win = null;
+    uiView = null;
   });
 
   // Open a starting tab on first launch.
   const space = store.activeSpace();
-  if (!space.tabs.length) {
+  if (!space.tabs.length && !space.activeTabId) {
     const tab = store.addTab(space.id, 'https://www.google.com');
     space.activeTabId = tab.id;
   }
   layout();
 }
 
-app.whenReady().then(() => {
-  store = new Store(app.getPath('userData'));
-  registerIpc();
-  buildMenu();
-  createWindow();
-  setInterval(archiveStaleTabs, 60 * 1000);
-  archiveStaleTabs();
+function urlFromArgs(argv) {
+  return argv.find((a) => /^https?:\/\//i.test(a));
+}
 
-  app.on('activate', () => {
-    if (!win) createWindow();
-  });
+// Links clicked in other apps arrive here once Bend is the default browser.
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  openMiniWindow(url);
 });
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    const url = urlFromArgs(argv);
+    if (url) openMiniWindow(url);
+    else if (win) win.focus();
+  });
+
+  app.whenReady().then(() => {
+    store = new Store(app.getPath('userData'));
+    registerIpc();
+    buildMenu();
+    createWindow();
+    setInterval(archiveStaleTabs, 60 * 1000);
+    archiveStaleTabs();
+
+    const startUrl = !isMac && urlFromArgs(process.argv.slice(1));
+    for (const url of [...pendingUrls, ...(startUrl ? [startUrl] : [])]) openMiniWindow(url);
+    pendingUrls.length = 0;
+
+    app.on('activate', () => {
+      if (!win) createWindow();
+    });
+  });
+}
 
 app.on('before-quit', () => store && store.flush());
 app.on('window-all-closed', () => {
-  for (const id of [...views.keys()]) destroyView(id);
-  store.flush();
+  if (store) store.flush();
   if (!isMac) app.quit();
 });

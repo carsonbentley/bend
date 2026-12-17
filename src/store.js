@@ -30,10 +30,12 @@ function defaultState() {
         name: 'Personal',
         color: SPACE_COLORS[0],
         tabs: [],
+        folders: [],
         activeTabId: null,
         splitTabId: null,
       },
     ],
+    favorites: [],
     archive: [],
     history: [],
   };
@@ -54,6 +56,8 @@ class Store {
         raw.settings = { ...base.settings, ...raw.settings };
         raw.archive = raw.archive || [];
         raw.history = raw.history || [];
+        raw.favorites = raw.favorites || [];
+        for (const space of raw.spaces) space.folders = space.folders || [];
         if (!raw.spaces.some((s) => s.id === raw.activeSpaceId)) {
           raw.activeSpaceId = raw.spaces[0].id;
         }
@@ -88,19 +92,69 @@ class Store {
     return this.space(this.state.activeSpaceId);
   }
 
+  // Favorites live outside any space; for them `space` is null.
   findTab(tabId) {
     for (const space of this.state.spaces) {
       const tab = space.tabs.find((t) => t.id === tabId);
-      if (tab) return { space, tab };
+      if (tab) return { space, tab, favorite: false };
     }
+    const fav = this.state.favorites.find((t) => t.id === tabId);
+    if (fav) return { space: null, tab: fav, favorite: true };
     return null;
+  }
+
+  // --- favorites -------------------------------------------------------
+
+  addFavorite(url, { title, favicon } = {}) {
+    const fav = { id: newId(), url, title: title || url, favicon: favicon || null, lastActive: Date.now() };
+    this.state.favorites.push(fav);
+    this.save();
+    return fav;
+  }
+
+  removeFavorite(favId) {
+    const idx = this.state.favorites.findIndex((f) => f.id === favId);
+    if (idx === -1) return null;
+    const [fav] = this.state.favorites.splice(idx, 1);
+    this.forgetActive(favId);
+    this.save();
+    return fav;
+  }
+
+  // Clear a tab id that some space shows but that no longer exists there.
+  forgetActive(tabId) {
+    for (const space of this.state.spaces) {
+      if (space.splitTabId === tabId) space.splitTabId = null;
+      if (space.activeTabId === tabId) {
+        space.activeTabId = space.splitTabId || mostRecent(space.tabs)?.id || null;
+        if (space.activeTabId === space.splitTabId) space.splitTabId = null;
+      }
+    }
+  }
+
+  // --- folders ---------------------------------------------------------
+
+  addFolder(spaceId, name) {
+    const space = this.space(spaceId);
+    const folder = { id: newId(), name: name || 'New Folder', collapsed: false };
+    space.folders.push(folder);
+    this.save();
+    return folder;
+  }
+
+  removeFolder(spaceId, folderId) {
+    const space = this.space(spaceId);
+    if (!space) return;
+    space.folders = space.folders.filter((f) => f.id !== folderId);
+    for (const tab of space.tabs) if (tab.folderId === folderId) delete tab.folderId;
+    this.save();
   }
 
   // --- spaces ----------------------------------------------------------
 
   addSpace(name) {
     const color = SPACE_COLORS[this.state.spaces.length % SPACE_COLORS.length];
-    const space = { id: newId(), name, color, tabs: [], activeTabId: null, splitTabId: null };
+    const space = { id: newId(), name, color, tabs: [], folders: [], activeTabId: null, splitTabId: null };
     this.state.spaces.push(space);
     this.save();
     return space;
@@ -140,7 +194,7 @@ class Store {
 
   removeTab(tabId, { archive = true } = {}) {
     const found = this.findTab(tabId);
-    if (!found) return null;
+    if (!found || found.favorite) return null;
     const { space, tab } = found;
     space.tabs = space.tabs.filter((t) => t.id !== tabId);
     if (space.splitTabId === tabId) space.splitTabId = null;

@@ -15,12 +15,15 @@ No developer account or code signing is needed to run it on your own machine.
 
 ## Features
 
-- **Sidebar with vertical tabs.** New tabs stack at the top. Drag tabs to reorder them, or drag them into the top section to pin them.
-- **Spaces.** Each space has its own color, tabs and its own profile, so logins and cookies stay separate (for example, Personal and Work). Switch with the dots at the bottom of the sidebar or ⌘/Ctrl+1–9. Double-click the space name to rename it, right-click it for more.
-- **Pinned tabs** stay until you unpin them.
-- **Auto-archive.** Unpinned tabs you haven't looked at for 12 hours move to the archive (the 🗄 button). Change the window from the Command Bar ("Archive Unpinned Tabs After …"). Closed tabs go to the archive too.
-- **Split View.** Show two tabs side by side: right-click a tab and choose "Open in Split View", or press ⌘/Ctrl+Shift+=.
-- **Command Bar** (⌘/Ctrl+T). Type a URL or search, jump to any open tab in any space, search history, or run commands such as "New Space" or "Change Space Color".
+- **Sidebar with vertical tabs** on a dark theme tinted by each space's color. New tabs stack at the top.
+- **Favorites.** A grid of icons at the top of the sidebar, shared by every space. Drag a tab onto the grid, or right-click it and choose "Add to Favorites".
+- **Spaces.** Each space has its own color, tabs and its own profile, so logins and cookies stay separate (for example, Personal and Work). Switch with the dots at the bottom of the sidebar, ⌘1–9, Ctrl+Tab, or a two-finger swipe sideways over the sidebar.
+- **Pinned tabs and folders.** Drag tabs above the divider to pin them. Folders hold pinned tabs; drag a tab onto a folder, or right-click → Move to Folder. Double-click a folder to rename it.
+- **Auto-archive.** Unpinned tabs you haven't looked at for 12 hours move to the archive (the button at the bottom left). "Clear" next to the divider archives all of today's tabs at once.
+- **Hidden sidebar.** ⌘S hides the sidebar; move the pointer to the left edge of the window and it slides back out over the page.
+- **Split View.** Show two tabs side by side: right-click a tab and choose "Open in Split View", or press ⌘⇧=.
+- **Command Bar** (⌘T). Type a URL or search, jump to any open tab or favorite, search history, or run commands such as "New Space" or "Change Space Color".
+- **Mini windows.** Links opened from other apps, and "Open Link in Mini Window", open in a small window with just an address and an "Open in <space>" button that moves the page into your sidebar. ⌘⌥N opens an empty one.
 - Permission prompts (camera, microphone, location, notifications) ask before a site gets access.
 
 ## Keyboard shortcuts
@@ -34,6 +37,9 @@ No developer account or code signing is needed to run it on your own machine.
 | ⌘W | Close tab (it goes to the archive) |
 | ⌘⇧T | Reopen last closed tab |
 | ⌘D | Pin or unpin tab |
+| ⌘⇧K | Archive today's tabs |
+| ⌘⌥N | New mini window |
+| Ctrl+Tab / Ctrl+⇧Tab | Next / previous space |
 | ⌘S | Show or hide the sidebar |
 | ⌘⇧= / ⌘⇧- | Split View with the last tab / close Split View |
 | ⌘1–9 | Switch space |
@@ -54,8 +60,8 @@ Each space uses its own persistent session (`persist:space-<id>`). Tabs are load
 ## Not built yet
 
 - Chrome extensions, password manager and autofill, sync across devices
-- Find in page, downloads panel, mini windows for links opened from other apps
-- Folders inside the sidebar, Boosts (custom CSS/JS per site)
+- Find in page, downloads panel, Peek previews, Boosts (custom CSS/JS per site)
+- Registering Bend as the default browser in the packaged app (needed for links from other apps to reach the mini window)
 - Packaged installers (`electron-builder`) and auto-updates
 
 ## Keeping it secure
