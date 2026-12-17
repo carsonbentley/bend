@@ -17,8 +17,9 @@ const path = require('path');
 const { Store } = require('./store');
 
 const isMac = process.platform === 'darwin';
-const CONTENT_INSET = 8; // gap around the page so it reads as a card on the space color
-const PEEK_STRIP = 10; // width of the hover strip that reveals a hidden sidebar
+const CONTENT_INSET = 10; // gap around the page so it reads as a card on the space color
+const MIN_SIDEBAR = 190;
+const MAX_SIDEBAR = 420;
 const ALWAYS_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
 
 // Some sites (Google sign-in in particular) refuse browsers that announce Electron.
@@ -31,6 +32,7 @@ let win;
 let uiView;
 let overlayOpen = false;
 let peeking = false;
+let uiOnTop = null; // whether the UI view is above the pages (command bar, peeking sidebar)
 const views = new Map(); // tabId -> WebContentsView
 const loading = new Set(); // tabIds currently loading
 const permissionDecisions = new Map(); // "origin|permission" -> boolean, for this run only
@@ -210,6 +212,18 @@ function layout() {
     if (child !== uiView && !wanted.has(child)) win.contentView.removeChildView(child);
   }
 
+  // The UI view always covers the whole window. It paints the space's gradient
+  // and the sidebar, and sits below the pages so they show through on top.
+  // For the command bar or a peeking sidebar it moves above them.
+  const onTop = overlayOpen || peeking;
+  if (uiOnTop !== onTop || !win.contentView.children.includes(uiView)) {
+    if (win.contentView.children.includes(uiView)) win.contentView.removeChildView(uiView);
+    if (onTop) win.contentView.addChildView(uiView);
+    else win.contentView.addChildView(uiView, 0);
+    uiOnTop = onTop;
+  }
+  uiView.setBounds({ x: 0, y: 0, width, height });
+
   const left = sidebar || CONTENT_INSET;
   const areaW = Math.max(0, width - left - CONTENT_INSET);
   const areaH = Math.max(0, height - CONTENT_INSET * 2);
@@ -219,16 +233,13 @@ function layout() {
   shown.forEach((id, i) => {
     const view = views.get(id);
     if (!view) return;
-    win.contentView.addChildView(view);
+    if (!win.contentView.children.includes(view)) {
+      if (onTop) win.contentView.addChildView(view, win.contentView.children.indexOf(uiView));
+      else win.contentView.addChildView(view);
+    }
     view.setBounds({ x: left + i * (each + gap), y: CONTENT_INSET, width: each, height: areaH });
   });
 
-  // The UI view goes on top so the command bar and a peeking sidebar can draw over pages.
-  win.contentView.addChildView(uiView);
-  let uiWidth = sidebar;
-  if (overlayOpen) uiWidth = width;
-  else if (!sidebarVisible) uiWidth = peeking ? sidebarWidth + 12 : PEEK_STRIP;
-  uiView.setBounds({ x: 0, y: 0, width: uiWidth, height });
   win.setBackgroundColor(themeBase(space.color));
 }
 
@@ -469,6 +480,19 @@ function setOverlay(open) {
   layout();
   if (open) uiView.webContents.focus();
   else activeWebContents()?.focus();
+}
+
+function setSidebarWidth(px) {
+  const next = Math.round(Math.min(MAX_SIDEBAR, Math.max(MIN_SIDEBAR, Number(px) || 240)));
+  if (next === store.state.settings.sidebarWidth) return;
+  store.state.settings.sidebarWidth = next;
+  store.save();
+  refresh();
+}
+
+// Arc keeps the window buttons hidden until the pointer is over the toolbar.
+function setWindowButtons(visible) {
+  if (isMac && win && typeof win.setWindowButtonVisibility === 'function') win.setWindowButtonVisibility(!!visible);
 }
 
 function setPeek(open) {
@@ -871,6 +895,8 @@ function registerIpc() {
   });
   on('sidebar:toggle', () => setSidebar(!store.state.settings.sidebarVisible));
   on('peek', (open) => setPeek(!!open));
+  on('sidebar:width', setSidebarWidth);
+  on('window-buttons', setWindowButtons);
   on('overlay', (open) => setOverlay(!!open));
   on('command-bar', openCommandBar);
   on('mini:new', () => openMiniWindow(''));
@@ -901,13 +927,17 @@ function createWindow() {
   });
   uiView.setBackgroundColor('#00000000');
   uiView.webContents.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  uiOnTop = null;
   uiView.webContents.on('will-navigate', (e) => e.preventDefault());
   uiView.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
   });
 
+  setWindowButtons(false);
   win.on('resize', layout);
+  win.on('enter-full-screen', () => uiView?.webContents.send('fullscreen', true));
+  win.on('leave-full-screen', () => uiView?.webContents.send('fullscreen', false));
   win.on('closed', () => {
     for (const id of [...views.keys()]) destroyView(id);
     win = null;
