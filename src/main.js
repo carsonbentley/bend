@@ -18,6 +18,8 @@ const { Store } = require('./store');
 const { Grouper, siteOf } = require('./grouper');
 const { loadArcData, findArc, ARC_DIR } = require('./importers/arc');
 const { applyImport, describe } = require('./importers/apply');
+const { Extensions, WEB_STORE_URL } = require('./extensions');
+const { syncNativeHosts } = require('./native-hosts');
 
 const isMac = process.platform === 'darwin';
 const CONTENT_INSET = 10; // gap around the page so it reads as a card on the space color
@@ -32,6 +34,7 @@ app.userAgentFallback = app.userAgentFallback
 
 let store;
 let grouper;
+let extensions;
 let win;
 let uiView;
 let overlayOpen = false;
@@ -74,6 +77,7 @@ function sessionFor(key) {
   const ses = session.fromPartition(partition);
   if (!configuredSessions.has(partition)) {
     configuredSessions.add(partition);
+    extensions?.setup(ses);
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       if (ALWAYS_ALLOWED.has(permission)) return callback(true);
       let origin = 'this site';
@@ -174,6 +178,7 @@ function getView(tabId) {
   wc.on('context-menu', (_e, params) => showPageMenu(wc, params, tabId));
 
   views.set(tabId, view);
+  if (win) extensions?.addTab(wc, win);
   wc.loadURL(found.tab.url).catch(() => {}); // load errors show as an error page in the tab
   return view;
 }
@@ -291,6 +296,7 @@ function pushState() {
     loading: [...loading],
     loaded: [...views.keys()],
     peeking,
+    extensions: extensions ? extensions.list() : [],
     nav: {
       canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
       canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
@@ -318,7 +324,11 @@ function activateTab(tabId) {
   found.tab.lastActive = Date.now();
   store.save();
   refresh();
-  getView(tabId)?.webContents.focus();
+  const wc = getView(tabId)?.webContents;
+  if (wc) {
+    extensions?.selectTab(wc);
+    wc.focus();
+  }
 }
 
 function openTab(input, { spaceId, background = false } = {}) {
@@ -726,6 +736,30 @@ function showTabMenu(tabId) {
   Menu.buildFromTemplate(template).popup({ window: win });
 }
 
+function showExtensionMenu(id) {
+  const ext = extensions?.list().find((e) => e.id === id);
+  if (!ext) return;
+  Menu.buildFromTemplate([
+    { label: ext.name, enabled: false },
+    { type: 'separator' },
+    {
+      label: 'Remove Extension…',
+      click: async () => {
+        const { response } = await dialog.showMessageBox(win, {
+          type: 'question',
+          buttons: ['Remove', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          message: `Remove “${ext.name}”?`,
+          detail: 'It will be removed from every space, along with its saved data.',
+        });
+        if (response === 0) await extensions.remove(id);
+      },
+    },
+    { label: 'Add Extensions…', click: () => openTab(WEB_STORE_URL) },
+  ]).popup({ window: win });
+}
+
 // ---------------------------------------------------------------------------
 // Import
 
@@ -888,6 +922,8 @@ function showPageMenu(wc, params, tabId) {
     { type: 'separator' },
     { label: 'Inspect', click: () => wc.inspectElement(params.x, params.y) },
   );
+  const extItems = extensions?.contextMenuItems(wc, params) || [];
+  if (extItems.length) template.push({ type: 'separator' }, ...extItems);
   Menu.buildFromTemplate(template).popup({ window: parent });
 }
 
@@ -921,6 +957,7 @@ function buildMenu() {
         autoGroupMenuItem(),
         { type: 'separator' },
         { label: 'Import from Arc…', click: importFromArc },
+        { label: 'Add Extensions…', click: () => openTab(WEB_STORE_URL) },
         { label: 'Copy URL', accelerator: 'CmdOrCtrl+Shift+C', click: () => activeTab() && clipboard.writeText(activeTab().url) },
         ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
       ],
@@ -990,6 +1027,14 @@ function registerIpc() {
   on('folder:create', createFolder);
   on('group:menu', showGroupMenu);
   on('import:arc', importFromArc);
+  on('ext:activate', (id, rect) => {
+    const wc = activeWebContents();
+    if (!wc) return;
+    const anchorRect = ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(rect?.[k])) ? rect : undefined;
+    extensions?.activate(id, wc, anchorRect);
+  });
+  on('ext:menu', showExtensionMenu);
+  on('ext:store', () => openTab(WEB_STORE_URL));
   on('group:toggle', (id) => {
     const group = (store.activeSpace().groups || []).find((g) => g.id === id);
     if (group) {
@@ -1142,7 +1187,7 @@ if (!app.requestSingleInstanceLock()) {
     else if (win) win.focus();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     store = new Store(app.getPath('userData'));
     grouper = new Grouper({
       store,
@@ -1151,8 +1196,36 @@ if (!app.requestSingleInstanceLock()) {
       cacheDir: path.join(app.getPath('userData'), 'models'),
       onChange: refresh,
     });
+    // Let extensions reach desktop apps (password managers) that registered
+    // with other browsers on this machine.
+    try {
+      const hosts = syncNativeHosts(path.join(app.getPath('userData'), 'NativeMessagingHosts'));
+      if (hosts.length) console.log('[bend] native messaging hosts:', hosts.join(', '));
+    } catch (err) {
+      console.warn('[bend] native host sync failed:', err.message);
+    }
+    extensions = new Extensions({
+      createTab: (details) => {
+        const tab = store.addTab(store.state.activeSpaceId, details.url || 'about:blank');
+        if (details.active === false) refresh();
+        else activateTab(tab.id);
+        return [getView(tab.id).webContents, win];
+      },
+      selectTab: (wc) => {
+        const id = [...views.entries()].find(([, v]) => v.webContents === wc)?.[0];
+        if (id) activateTab(id);
+      },
+      removeTab: (wc) => {
+        const id = [...views.entries()].find(([, v]) => v.webContents === wc)?.[0];
+        if (id) closeTab(id);
+      },
+      onChange: () => pushState(),
+    });
     registerIpc();
     buildMenu();
+    // Load installed extensions into every space before any page opens, so
+    // their content scripts run on the first load.
+    await Promise.all([...store.state.spaces.map((s) => s.id), 'favorites'].map((key) => extensions.setup(sessionFor(key))));
     createWindow();
     setInterval(archiveStaleTabs, 60 * 1000);
     archiveStaleTabs();

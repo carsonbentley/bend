@@ -47,6 +47,18 @@ File → **Import from Arc…** (or "Import from Arc" in the command bar) copies
 - Spaces are matched by name and tabs by URL, so running it twice doesn't duplicate anything.
 - Passwords aren't imported, because Bend doesn't store passwords. Export them from `arc://password-manager/settings` and import the CSV into Apple Passwords or your password manager.
 
+## Extensions
+
+File → **Add Extensions…** (or "Add Extensions" in the command bar) opens the Chrome Web Store. Click **Add to Chrome** on any extension and Bend installs it. Installed extensions show as buttons at the right of the URL field: click one to open its popup, right-click to remove it.
+
+- Extensions are installed once and loaded into every space. Each space keeps its own extension storage, so you sign in to an extension once per space.
+- Extensions update themselves from the Web Store.
+- Built on [electron-chrome-extensions](https://github.com/samuelmaddock/electron-extensions) and electron-chrome-web-store (MIT). Most popup, content-script and tab APIs work. Some Chrome APIs are missing, so a few extensions won't work fully.
+- **Passwords:** use the 1Password or Bitwarden extension. Apple's iCloud Passwords extension can't work in Bend: since macOS 15.4 Apple's password helper only talks to browsers that are code-signed and on Apple's own allowlist, and adding a browser to that list takes a macOS update.
+- **Desktop app links** (native messaging): extensions can talk to their desktop apps, like Bitwarden's "unlock with biometrics". At startup Bend copies the app manifests that Chrome, Arc, Brave, Edge, Chromium or Vivaldi already have into `~/Library/Application Support/Bend/NativeMessagingHosts`, so turn on browser integration in the desktop app for one of those browsers and restart Bend. You can also drop a manifest into that folder yourself.
+- 1Password's app link needs Bend to be signed with an Apple Developer ID and notarized; 1Password refuses unsigned browsers. Until then the 1Password extension works on its own (sign in to it directly).
+- Extension background workers only get these APIs with Chromium's sandbox on, which is the default. Don't start Bend with `--no-sandbox`.
+
 ## Keyboard shortcuts
 
 ⌘ on macOS, Ctrl on Windows and Linux.
@@ -80,7 +92,7 @@ Each space uses its own persistent session (`persist:space-<id>`). Tabs are load
 
 ## Not built yet
 
-- Chrome extensions, password manager and autofill, sync across devices
+- Built-in password manager and autofill, sync across devices
 - Find in page, downloads panel, Peek previews, Boosts (custom CSS/JS per site)
 - Registering Bend as the default browser in the packaged app (needed for links from other apps to reach the mini window)
 - Packaged installers (`electron-builder`) and auto-updates

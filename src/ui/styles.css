@@ -183,8 +183,17 @@ body.mac.fullscreen #toolbar {
   color: var(--fg-faint);
 }
 
-#url-bar {
+#url-row {
+  position: relative;
   margin: 6px 0 8px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+#url-bar {
+  flex: 1;
+  min-width: 0;
+  padding-right: calc(12px + var(--ext-width, 0px));
   height: 34px;
   padding: 0 12px;
   border-radius: 9px;
@@ -864,6 +873,49 @@ body.archive-open #btn-archive {
 .result.selected .go {
   background: #fff;
   color: color-mix(in srgb, var(--space-color) 78%, #3b3bd6);
+}
+
+/* Extension buttons sit inside the right end of the URL field, like Arc. */
+#ext-bar {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 2px;
+}
+
+#ext-bar:empty {
+  display: none;
+}
+
+.ext-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+  transition: background 0.12s, opacity 0.12s;
+}
+
+.ext-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 1;
+}
+
+.ext-btn img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.ext-btn .ext-letter {
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {

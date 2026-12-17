@@ -167,6 +167,7 @@ function render() {
   const activeTab = space.activeTabId ? findAnyTab(space.activeTabId) : null;
   $('url-bar').textContent = activeTab ? hostOf(activeTab.url) : 'Search or Enter URL...';
   $('url-bar').classList.toggle('empty', !activeTab);
+  renderExtensions();
 
   // Switching spaces slides the tab list sideways, like turning a page.
   const switched = lastSpaceId && lastSpaceId !== space.id;
@@ -371,6 +372,38 @@ function renderTabs(space, animate) {
     animateList($('tabs'), rows, { animate });
   }
   $('btn-clear').hidden = today.length === 0;
+}
+
+// Extensions with a toolbar button show inside the URL field. Clicking one
+// opens its popup anchored under the button.
+function renderExtensions() {
+  const list = (state.extensions || []).filter((e) => e.hasAction).slice(0, 4);
+  const key = JSON.stringify(list.map((e) => [e.id, !!e.icon]));
+  const bar = $('ext-bar');
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  bar.replaceChildren(
+    ...list.map((ext) =>
+      h(
+        'button',
+        {
+          class: 'ext-btn',
+          title: ext.name,
+          onClick: (e) => {
+            e.stopPropagation();
+            const r = e.currentTarget.getBoundingClientRect();
+            api.send('ext:activate', ext.id, { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+          },
+          onContextMenu: (e) => {
+            e.preventDefault();
+            api.send('ext:menu', ext.id);
+          },
+        },
+        ext.icon ? h('img', { src: ext.icon, alt: '' }) : h('span', { class: 'ext-letter' }, (ext.name || '?')[0].toUpperCase()),
+      ),
+    ),
+  );
+  document.documentElement.style.setProperty('--ext-width', `${list.length * 26}px`);
 }
 
 function renderSpaces() {
@@ -665,6 +698,7 @@ function commands() {
     { label: 'New Folder', run: () => api.send('folder:create') },
     { label: 'New Mini Window', run: () => api.send('mini:new') },
     { label: 'Import from Arc', run: () => api.send('import:arc') },
+    { label: 'Add Extensions', run: () => api.send('ext:store') },
     { label: `Rename Space “${space.name}”`, run: () => startRename('space', space.id) },
     {
       label: 'Change Space Color',
