@@ -1,6 +1,6 @@
 {
-  "name": "drift-browser",
-  "productName": "Drift",
+  "name": "bend-browser",
+  "productName": "Bend",
   "version": "0.1.0",
   "description": "A personal, sidebar-first web browser built on Electron.",
   "main": "src/main.js",

@@ -1,7 +1,7 @@
 // Sidebar and command bar. All state lives in the main process; this file only
 // renders what it is sent and forwards clicks and keys back.
 
-const api = window.drift;
+const api = window.bend;
 let state = null;
 let archiveOpen = false;
 let renamingSpaceId = null;

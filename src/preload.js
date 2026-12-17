@@ -31,7 +31,7 @@ const SEND_CHANNELS = new Set([
 
 const LISTEN_CHANNELS = new Set(['state', 'command-bar', 'rename-space']);
 
-contextBridge.exposeInMainWorld('drift', {
+contextBridge.exposeInMainWorld('bend', {
   send(channel, ...args) {
     if (SEND_CHANNELS.has(channel)) ipcRenderer.send(channel, ...args);
   },

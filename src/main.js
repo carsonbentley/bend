@@ -68,7 +68,7 @@ function sessionFor(spaceId) {
           defaultId: 1,
           cancelId: 1,
           message: `${origin} wants to use: ${permission}`,
-          detail: 'Your choice is remembered until Drift restarts.',
+          detail: 'Your choice is remembered until Bend restarts.',
         })
         .then(({ response }) => {
           const allowed = response === 0;
@@ -520,7 +520,7 @@ function buildMenu() {
         { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(null) },
         { type: 'separator' },
         { label: 'Developer Tools for Page', accelerator: isMac ? 'Alt+Cmd+I' : 'Ctrl+Shift+I', click: () => activeWebContents()?.toggleDevTools() },
-        { label: 'Developer Tools for Drift UI', click: () => uiView.webContents.openDevTools({ mode: 'detach' }) },
+        { label: 'Developer Tools for Bend UI', click: () => uiView.webContents.openDevTools({ mode: 'detach' }) },
         { role: 'togglefullscreen' },
       ],
     },
@@ -600,7 +600,7 @@ function createWindow() {
     height: 900,
     minWidth: 700,
     minHeight: 400,
-    title: 'Drift',
+    title: 'Bend',
     backgroundColor: store.activeSpace().color,
     ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 } } : {}),
   });

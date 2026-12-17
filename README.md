@@ -1,4 +1,4 @@
-# Drift
+# Bend
 
 A personal, sidebar-first web browser built on Electron, inspired by the "browser as a workspace" idea: vertical tabs, Spaces, pinned tabs, auto-archiving, Split View and a Command Bar.
 
