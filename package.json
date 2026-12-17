@@ -7,9 +7,50 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js && node --check src/ui/icons.js && node --check src/ui/mini.js"
+    "check": "node --check src/main.js && node --check src/store.js && node --check src/preload.js && node --check src/ui/ui.js && node --check src/ui/icons.js && node --check src/ui/mini.js",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac"
   },
   "devDependencies": {
-    "electron": "^45.8.1"
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.carsonbentley.bend",
+    "productName": "Bend",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "artifactName": "Bend-${version}-${arch}.dmg"
+    },
+    "publish": null,
+    "protocols": [
+      {
+        "name": "Web",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ]
   }
 }
