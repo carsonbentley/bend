@@ -34,6 +34,9 @@ const SEND_CHANNELS = new Set([
   'folder:menu',
   'folder:toggle',
   'folder:rename',
+  'group:menu',
+  'group:toggle',
+  'group:rename',
   'space:cycle',
   'peek',
   'mini:new',
@@ -44,7 +47,7 @@ const SEND_CHANNELS = new Set([
   'window-buttons',
 ]);
 
-const LISTEN_CHANNELS = new Set(['state', 'command-bar', 'rename-space', 'rename-folder', 'mini-state', 'command-bar-close', 'fullscreen']);
+const LISTEN_CHANNELS = new Set(['state', 'command-bar', 'rename-space', 'rename-folder', 'rename-group', 'mini-state', 'command-bar-close', 'fullscreen']);
 
 contextBridge.exposeInMainWorld('bend', {
   send(channel, ...args) {

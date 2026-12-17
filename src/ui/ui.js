@@ -4,7 +4,7 @@
 const api = window.bend;
 let state = null;
 let archiveOpen = false;
-let renaming = null; // { kind: 'space' | 'folder', id }
+let renaming = null; // { kind: 'space' | 'folder' | 'group', id }
 let drag = null; // pointer drag in progress, see the drag section below
 let lastSpaceId = null;
 let firstRender = true;
@@ -262,7 +262,7 @@ function tabRow(tab, space, { inFolder = false } = {}) {
         tab.pinned && !loaded ? ' unloaded' : ''
       }`,
       title: `${tab.title}\n${tab.url}`,
-      dataset: { key: tab.id, id: tab.id, pinned: tab.pinned ? '1' : '', folder: tab.folderId || '' },
+      dataset: { key: tab.id, id: tab.id, pinned: tab.pinned ? '1' : '', folder: tab.folderId || '', group: (!tab.pinned && tab.groupId) || '' },
       onClick: () => clickUnlessDragged(() => api.send('tab:activate', tab.id)),
       onAuxClick: (e) => {
         if (e.button === 1) api.send('tab:close', tab.id);
@@ -315,6 +315,32 @@ function folderRow(folder, tabs) {
   );
 }
 
+// Auto groups look like folders but live in today's list. Their rows aren't
+// drop targets; dropping a tab among a group's tabs moves it into the group.
+function groupRow(group, tabs) {
+  const editing = renaming?.kind === 'group' && renaming.id === group.id;
+  return h(
+    'div',
+    {
+      class: `row folder group${group.collapsed ? '' : ' open'}`,
+      title: 'Grouped automatically',
+      dataset: { key: `group-${group.id}`, groupRow: group.id },
+      onClick: () => clickUnlessDragged(() => api.send('group:toggle', group.id)),
+      onDblClick: () => startRename('group', group.id),
+      onContextMenu: (e) => {
+        e.preventDefault();
+        api.send('group:menu', group.id);
+      },
+    },
+    h('span', { class: 'chevron' }, icon('chevron', 12)),
+    h('span', { class: 'folder-icon' }, icon(group.collapsed ? 'folder' : 'folderOpen', 16)),
+    editing
+      ? renameInput(group.name, (name) => api.send('group:rename', group.id, name))
+      : h('span', { class: 'title' }, group.name),
+    group.collapsed && tabs.length ? h('span', { class: 'count' }, tabs.length) : null,
+  );
+}
+
 function renderTabs(space, animate) {
   const pinned = space.tabs.filter((t) => t.pinned);
   // Don't rebuild the pinned list while a folder name is being typed.
@@ -332,11 +358,18 @@ function renderTabs(space, animate) {
   }
 
   const today = space.tabs.filter((t) => !t.pinned);
-  animateList(
-    $('tabs'),
-    today.map((t) => tabRow(t, space)),
-    { animate },
-  );
+  if (!(renaming?.kind === 'group' && $('tabs').querySelector('.rename-input'))) {
+    const groups = (space.groups || []).filter((g) => today.some((t) => t.groupId === g.id));
+    const rows = [];
+    for (const group of groups) {
+      const inside = today.filter((t) => t.groupId === group.id);
+      rows.push(groupRow(group, inside));
+      if (!group.collapsed) rows.push(...inside.map((t) => tabRow(t, space, { inFolder: true })));
+    }
+    const groupIds = new Set(groups.map((g) => g.id));
+    rows.push(...today.filter((t) => !groupIds.has(t.groupId)).map((t) => tabRow(t, space)));
+    animateList($('tabs'), rows, { animate });
+  }
   $('btn-clear').hidden = today.length === 0;
 }
 
@@ -500,8 +533,10 @@ function moveDrag(x, y) {
   // A hole placed among a folder's rows joins that folder.
   const neighbor = before && before.classList.contains('in-folder') ? before : el.previousElementSibling;
   const folderId = section.id === 'pinned' && neighbor && (neighbor.dataset.folder || neighbor.dataset.folderRow);
-  el.classList.toggle('in-folder', !!folderId);
+  const groupId = section.id === 'tabs' && neighbor && (neighbor.dataset.group || neighbor.dataset.groupRow);
+  el.classList.toggle('in-folder', !!(folderId || groupId));
   el.dataset.folder = folderId || '';
+  el.dataset.group = groupId || '';
 }
 
 function finishDrag() {
@@ -550,7 +585,7 @@ function finishDrag() {
   const section = el.parentNode;
   let next = el.nextElementSibling;
   while (next && !next.dataset.id) next = next.nextElementSibling;
-  api.send('tab:reorder', id, next?.dataset.id || null, section?.id === 'pinned', el.dataset.folder || null);
+  api.send('tab:reorder', id, next?.dataset.id || null, section?.id === 'pinned', el.dataset.folder || null, el.dataset.group || null);
 }
 
 // ---------------------------------------------------------------------------
@@ -865,5 +900,6 @@ api.on('command-bar', openPalette);
 api.on('command-bar-close', hidePalette);
 api.on('rename-space', (id) => startRename('space', id));
 api.on('rename-folder', (id) => startRename('folder', id));
+api.on('rename-group', (id) => startRename('group', id));
 api.on('fullscreen', (on) => document.body.classList.toggle('fullscreen', on));
 api.send('ui-ready');

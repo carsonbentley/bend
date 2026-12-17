@@ -22,6 +22,7 @@ function defaultState() {
       searchUrl: 'https://www.google.com/search?q=%s',
       sidebarVisible: true,
       sidebarWidth: 240,
+      autoGroup: true,
     },
     activeSpaceId: spaceId,
     spaces: [
@@ -31,6 +32,7 @@ function defaultState() {
         color: SPACE_COLORS[0],
         tabs: [],
         folders: [],
+        groups: [],
         activeTabId: null,
         splitTabId: null,
       },
@@ -58,7 +60,10 @@ class Store {
         raw.archive = raw.archive || [];
         raw.history = raw.history || [];
         raw.favorites = raw.favorites || [];
-        for (const space of raw.spaces) space.folders = space.folders || [];
+        for (const space of raw.spaces) {
+          space.folders = space.folders || [];
+          space.groups = space.groups || [];
+        }
         if (!raw.spaces.some((s) => s.id === raw.activeSpaceId)) {
           raw.activeSpaceId = raw.spaces[0].id;
         }
@@ -155,7 +160,7 @@ class Store {
 
   addSpace(name) {
     const color = SPACE_COLORS[this.state.spaces.length % SPACE_COLORS.length];
-    const space = { id: newId(), name, color, tabs: [], folders: [], activeTabId: null, splitTabId: null };
+    const space = { id: newId(), name, color, tabs: [], folders: [], groups: [], activeTabId: null, splitTabId: null };
     this.state.spaces.push(space);
     this.save();
     return space;
